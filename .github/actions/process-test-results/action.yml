@@ -49,10 +49,63 @@ runs:
       path: |
         **/*.hprof
       retention-days: 14
-  - name: Process unit and integration test reports
-    uses: trinodb/github-actions/action-surefire-report@b63800bedfbc7ab1ff2e5fe7eaecf5ab82ce6a70
+  - name: Process unit and integration test reports (current, libxmljs on Node 20)
+    uses: ltagliaferri/github-actions/action-surefire-report@f113499661f53932a445e8fa41f1a41c7157d5fd # surefire-memlog-old
+    if: format('{0}', inputs.has-failed-tests) == 'true'
+    # a failure here must not skip the steps below
+    continue-on-error: true
+    with:
+      # this workflow should never fail, as it is not a quality gateway
+      fail_if_no_tests: false
+      # don't create or update checks, only annotate current job
+      skip_publishing: true
+  - name: Process unit and integration test reports (new, fast-xml-parser on Node 24)
+    uses: ltagliaferri/github-actions/action-surefire-report@6894e081080b08bf87fe08fe249c4895fcdcbc32 # surefire-memlog-new
+    if: format('{0}', inputs.has-failed-tests) == 'true'
+    # a failure here must not skip the steps below
+    continue-on-error: true
+    with:
+      # this workflow should never fail, as it is not a quality gateway
+      fail_if_no_tests: false
+      # don't create or update checks, only annotate current job
+      skip_publishing: true
+  # Fork-only: a large report without failures, so both parsers are also measured on a big file.
+  # Generated after the uploads above so that it does not end up in the artifacts, and after the
+  # steps that process the real reports so that it does not hide their peak memory.
+  - name: Generate large synthetic test report
+    if: format('{0}', inputs.has-failed-tests) == 'true'
+    # a failure here must not skip the steps below
+    continue-on-error: true
+    shell: bash
+    run: |
+      mkdir -p target/surefire-reports
+      python3 - <<'EOF'
+      line = "2026-12-01T10:00:00.000-0600 INFO main io.trino.Synthetic some log line with text → ok\n"
+      logs = line * (100 * 1024 * 1024 // 200 // len(line.encode()))
+      with open("target/surefire-reports/TEST-io.trino.SyntheticLargeReport.xml", "w", encoding="utf-8") as out:
+          out.write('<?xml version="1.0" encoding="UTF-8"?>\n<testsuite name="io.trino.SyntheticLargeReport" tests="200">\n')
+          for i in range(200):
+              out.write(f'  <testcase name="test{i}" classname="io.trino.SyntheticLargeReport" time="1">\n')
+              out.write(f'    <system-err><![CDATA[{logs}]]></system-err>\n  </testcase>\n')
+          out.write('</testsuite>\n')
+      EOF
+      ls -l target/surefire-reports
+  - name: Process large synthetic report (current, libxmljs on Node 20)
+    uses: ltagliaferri/github-actions/action-surefire-report@f113499661f53932a445e8fa41f1a41c7157d5fd # surefire-memlog-old
+    if: format('{0}', inputs.has-failed-tests) == 'true'
+    # a failure here must not skip the steps below
+    continue-on-error: true
+    with:
+      report_paths: 'target/surefire-reports/TEST-io.trino.SyntheticLargeReport.xml'
+      # this workflow should never fail, as it is not a quality gateway
+      fail_if_no_tests: false
+      # don't create or update checks, only annotate current job
+      skip_publishing: true
+  - name: Process large synthetic report (new, fast-xml-parser on Node 24)
+    uses: ltagliaferri/github-actions/action-surefire-report@6894e081080b08bf87fe08fe249c4895fcdcbc32 # surefire-memlog-new
     if: format('{0}', inputs.has-failed-tests) == 'true'
     with:
+      report_paths: 'target/surefire-reports/TEST-io.trino.SyntheticLargeReport.xml'
       # this workflow should never fail, as it is not a quality gateway
       fail_if_no_tests: false
       # don't create or update checks, only annotate current job
